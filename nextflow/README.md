@@ -2647,6 +2647,41 @@ QC'd as `qc/scored_pass`. A cohort-specific cutoff table then goes in via
 `--sl_cutoff_table`, rerunning only the filter step. Both checked on a
 synthetic 40-sample VCF covering each pattern and the NCR rule.
 
+**Cohort SL cutoffs** (`assets/sl_cutoffs.cohort.tsv`, pass as
+`--sl_cutoff_table`), from `qc/scored_pass`'s sweep (autosomes; de novo
+per informative trio genotype):
+
+| Class | Upstream | Here | Why |
+|---|---|---|---|
+| DEL <500 bp | 93 | 93 | ~1.2% de novo already |
+| DEL 500 bp–10 kb | 150 | 100 | 0.1% de novo vs 0.0%, but 6,956 sites vs 3,636 |
+| DEL ≥10 kb | none | 100 | 1.5% → 0.7% de novo, −12 of 792 sites |
+| DUP <500 bp | −51 | 50 | 2.6% → 1.8%, −8% sites |
+| DUP 500 bp–10 kb | −4 | 50 | 4.3% → 2.7%, −6% sites |
+| DUP ≥10 kb | none | 50 | 12.9% → 1.6%, −10 of 400 sites |
+| INS | −13 | 25 | 3.3% → 2.9%, −9% sites (SL separates INS errors poorly) |
+| INV | −19 | −19 | 0.2% de novo |
+
+Estimated: ~36.9k autosomal PASS sites instead of 33.9k, de novo ~1.7%
+instead of 2.0%. CPX has no cutoff, as upstream (0.5% de novo). Stricter DUP
+cutoffs no-call many carrier genotypes at the sites they keep.
+
+**Zygosity, not false calls, is most of what remains.** In
+`qc/filtered_pass`, two mirror-image patterns (hom-alt child with a
+hom-ref parent: 43,368; hom-ref child with a hom-alt parent: 42,754) make
+up 68% of inconsistent trios, already so after GenotypeBatch, and SL
+filtering leaves them alone. `scripts/rd_genotypes.sh` compares the
+called GTs with genotypes set from `RD_CN` on the same PASS autosomal DELs
+of 1–10 kb (5,715 sites, 143 trios): depth-based genotypes are 3.2%
+inconsistent against 11.6%, the zygosity patterns drop from 9.3% to 0.2%
+of informative genotypes, and depth finds 37% more child carriers. At
+5–50 kb the two agree (2.2% each: GenotypeSVs follows depth there); the
+gap is all 1–5 kb (13.6% vs 3.4%). Depth's weakness is the rarest sites
+(AC ≤ 1: 15% de novo, noise calls). Candidate fix, not yet built: for DELs
+of 1–5 kb, keep each call's carrier status but take its zygosity from
+`RD_CN`. DELs under 1 kb show the same pattern (100–500 bp: 14.4%
+inconsistent) without depth to arbitrate; that is PE/SR genotyping itself.
+
 Not implemented: RefineComplexVariants (upstream's step between CleanVcf
 and SVConcordance), cutoff optimisation from truth labels
 (ScoreGenotypes' `truth_json` mode: our trios could supply them), and
