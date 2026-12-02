@@ -20,6 +20,8 @@
 # rule (src/sv-pipeline/03_variant_filtering/scripts/
 # get_outliers_from_svcounts.helper.R): a sample fails if its count for any
 # SVTYPE is outside [Q1 - n*IQR, Q3 + n*IQR]; upstream's default n is 6.
+# site_trio.tsv has each autosomal site's trio counts, for joining with
+# other annotations (e.g. scripts/site_context.sh's repeat overlap).
 #
 set -euo pipefail
 
@@ -265,10 +267,11 @@ gq_thresholds="1 10 20 30 50 100 200 300 500 700 900 999"
 
 if [[ -s "$out/trios.txt" ]]; then
     fmt="%CHROM\t%INFO/SVTYPE\t%INFO/SVLEN\t$(info_or_dot AC)\t$(info_or_dot AN)\t$(info_or_dot ALGORITHMS)\t$(info_or_dot EVIDENCE)"
+    fmt+="\t%ID\t%POS\t%END\t$(info_or_dot BOTHSIDES_SUPPORT)\t$(info_or_dot HIGH_SR_BACKGROUND)\t$(info_or_dot PESR_GT_OVERDISPERSION)"
     fmt+="[\t%SAMPLE=%GT:$([[ $has_gq == 1 ]] && echo '%GQ' || echo '.')]\n"
     bcftools query -s "$members" -f "$fmt" "$vcf" \
         | awk -F '\t' -v OFS='\t' -v trios="$out/trios.txt" -v has_gq="$has_gq" -v thresholds="$gq_thresholds" \
-              -v patfile="$out/inconsistency_patterns.tsv.tmp" "$trio_awk_lib"'
+              -v patfile="$out/inconsistency_patterns.tsv.tmp" -v sitefile="$out/site_trio.tsv" "$trio_awk_lib"'
             function sizebin(l) {
                 if (l == ".") return "no_svlen"
                 if (l < 0) l = -l
@@ -300,12 +303,21 @@ if [[ -s "$out/trios.txt" ]]; then
                 v = g[s]; colon = index(v, ":")
                 return which == "gt" ? substr(v, 1, colon - 1) : substr(v, colon + 1)
             }
-            BEGIN { read_trios(trios); nth = split(thresholds, th, " ") }
+            BEGIN {
+                read_trios(trios); nth = split(thresholds, th, " ")
+                print "chrom", "pos", "end", "id", "svtype", "svlen", "ac", "an", "algorithms", "evidence", "flags",
+                      "informative", "inconsistent", "de_novo", "missing", "het_parent", "transmitted" > sitefile
+            }
             $1 ~ /^(chr)?[XYM]/ { next }
             {
                 t = $2; sz = sizebin($3); af = afbin($4, $5); alg = $6; ev = $7
+                # Upstream flags (BOTHSIDES_SUPPORT, HIGH_SR_BACKGROUND,
+                # PESR_GT_OVERDISPERSION), as one stratum label.
+                fl = ($11 == "1" ? "BOTHSIDES," : "") ($12 == "1" ? "HIGH_SR_BG," : "") ($13 == "1" ? "OVERDISP," : "")
+                fl = fl == "" ? "none" : substr(fl, 1, length(fl) - 1)
+                s_inf = s_inc = s_dn = s_miss = s_hp = s_tr = 0
                 delete g
-                for (i = 8; i <= NF; i++) { eq = index($i, "="); g[substr($i, 1, eq - 1)] = substr($i, eq + 1) }
+                for (i = 14; i <= NF; i++) { eq = index($i, "="); g[substr($i, 1, eq - 1)] = substr($i, eq + 1) }
                 for (k = 1; k <= nt; k++) {
                     gc = gtgq(C[k], "gt"); gf = gtgq(F[k], "gt"); gm = gtgq(M[k], "gt")
                     if (!((gc ~ /[1-9]/) || (gf ~ /[1-9]/) || (gm ~ /[1-9]/))) continue
@@ -317,6 +329,14 @@ if [[ -s "$out/trios.txt" ]]; then
                     tally("algorithms\t" alg "\t0", c, f, m)
                     tally("svtype_algorithms\t" t " " alg "\t0", c, f, m)
                     tally("evidence\t" ev "\t0", c, f, m)
+                    tally("flags\t" t " " fl "\t0", c, f, m)
+                    if (c < 0 || f < 0 || m < 0) s_miss++
+                    else {
+                        s_inf++
+                        if (!ok(c, f, m)) s_inc++
+                        if (c > 0 && f == 0 && m == 0) s_dn++
+                        if ((f == 1 && m == 0) || (f == 0 && m == 1)) { s_hp++; if (c > 0) s_tr++ }
+                    }
                     if (!has_gq) continue
                     # GQ "." fails every threshold.
                     qc = gtgq(C[k], "gq"); qf = gtgq(F[k], "gq"); qm = gtgq(M[k], "gq")
@@ -329,6 +349,7 @@ if [[ -s "$out/trios.txt" ]]; then
                         tally("gq_min\tALL\t" T, cc, ff, mm)
                     }
                 }
+                print $1, $9, $10, $8, t, $3, $4, $5, alg, ev, fl, s_inf, s_inc, s_dn, s_miss, s_hp, s_tr > sitefile
             }
             END {
                 print "dimension", "stratum", "gq_min", "informative", "child_alt", "inconsistent", "pct_inconsistent",
@@ -357,6 +378,7 @@ if [[ -s "$out/trios.txt" ]]; then
     rm -f "$out/inconsistency_patterns.tsv.tmp"
 else
     echo -e "dimension\tstratum\tgq_min" > "$out/trio_strata.tsv"
+    echo -e "chrom\tpos\tend\tid" > "$out/site_trio.tsv"
     echo -e "dimension\tstratum\tpattern" > "$out/inconsistency_patterns.tsv"
 fi
 
@@ -464,7 +486,7 @@ fi
     awk -F '\t' 'NR == 1 || $4 == "ALL"' "$out/trios.tsv"
     echo
     echo "== Trio errors pooled over all trios, by stratum (trio_strata.tsv)"
-    for dim in svtype size af algorithms svtype_algorithms evidence; do
+    for dim in svtype size af algorithms svtype_algorithms evidence flags; do
         echo "-- $dim"
         awk -F '\t' -v d="$dim" 'NR == 1 || ($1 == d && $3 == 0)' "$out/trio_strata.tsv" | cut -f 2,4-
     done
