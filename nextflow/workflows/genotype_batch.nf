@@ -88,6 +88,7 @@ include { COMPUTE_AFS as COMPUTE_AFS_CLEANED } from '../modules/local/compute_af
 include { QC_SV_VCF                   } from '../modules/local/qc_sv_vcf/main'
 include { VCF_FILTER_GENOTYPES        } from '../subworkflows/local/vcf_filter_genotypes/main'
 include { COMPUTE_AFS as COMPUTE_AFS_FILTERED } from '../modules/local/compute_afs/main'
+include { REVISE_DEL_ZYGOSITY         } from '../modules/local/revise_del_zygosity/main'
 include { validateParameters          } from 'plugin/nf-schema'
 
 workflow {
@@ -415,8 +416,15 @@ workflow {
         'cohort'
     )
 
+    // Zygosity of 1-5 kb DELs from read depth (not in GATK-SV; see the module).
+    REVISE_DEL_ZYGOSITY(
+        VCF_FILTER_GENOTYPES.out.vcf.map { meta, v, tbi -> [ [id: 'cohort.filtered.zygosity_revised'], v, tbi ] },
+        (params.zygosity_min_svlen ?: 1000) as Integer,
+        (params.zygosity_max_svlen ?: 5000) as Integer
+    )
+
     COMPUTE_AFS_FILTERED(
-        VCF_FILTER_GENOTYPES.out.vcf.map { meta, v, tbi -> [ [id: 'cohort.filtered.with_af'], v, tbi ] },
+        REVISE_DEL_ZYGOSITY.out.vcf.map { meta, v, tbi -> [ [id: 'cohort.filtered.with_af'], v, tbi ] },
         PED_SEXES_AFS.out.ped.map { meta, p -> p }.collect(),
         file(params.par_bed),
         params.chr_x ?: 'chrX',

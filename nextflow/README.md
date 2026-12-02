@@ -2683,10 +2683,21 @@ inconsistent against 11.6%, the zygosity patterns drop from 9.3% to 0.2%
 of informative genotypes, and depth finds 37% more child carriers. At
 5–50 kb the two agree (2.2% each: GenotypeSVs follows depth there); the
 gap is all 1–5 kb (13.6% vs 3.4%). Depth's weakness is the rarest sites
-(AC ≤ 1: 15% de novo, noise calls). Candidate fix, not yet built: for DELs
-of 1–5 kb, keep each call's carrier status but take its zygosity from
-`RD_CN`. DELs under 1 kb show the same pattern (100–500 bp: 14.4%
-inconsistent) without depth to arbitrate; that is PE/SR genotyping itself.
+(AC ≤ 1: 15% de novo, noise calls). The hybrid (`rd_genotypes.sh`'s
+`hybrid.vcf.gz`: carrier status from the GT, zygosity from `RD_CN`) gave
+5.8% inconsistent (1–5 kb: 6.6%), de novo unchanged at 0.9%, transmission
+49.2%; most of what remains is carriers the GTs miss, which only depth
+genotypes recover, with their rare-site noise.
+
+So `REVISE_DEL_ZYGOSITY` (after genotype filtering, before `COMPUTE_AFS`)
+applies the hybrid to DELs of 1–5 kb (`zygosity_min_svlen`,
+`zygosity_max_svlen`), only where `ECN` is 2 (so not male chrX/chrY), and
+counts changed genotypes in `INFO/RD_ZYGOSITY_REVISED`. Tested with local
+bcftools on each case (in/out of range, DUP, ECN 1, missing `RD_CN`, hom-ref
+with carrier-like depth left alone). DELs under 1 kb show the same pattern
+(100–500 bp: 14.4% inconsistent) without depth to arbitrate; that is
+PE/SR genotyping itself. RDN0355-00 stands out on these DELs with depth
+(12.1% de novo, others ~1%): its depth data is worth checking.
 
 Not implemented: RefineComplexVariants (upstream's step between CleanVcf
 and SVConcordance), cutoff optimisation from truth labels

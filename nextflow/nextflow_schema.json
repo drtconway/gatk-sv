@@ -296,6 +296,16 @@
             "default": 0.05,
             "description": "Genotype filtering: sites whose no-call rate after SL filtering exceeds this are FILTERed (upstream's no_call_rate_cutoff; 1 disables). Used by workflows/genotype_batch.nf."
         },
+        "zygosity_min_svlen": {
+            "type": "integer",
+            "default": 1000,
+            "description": "REVISE_DEL_ZYGOSITY: smallest DEL whose carriers take their zygosity from RD_CN. Used by workflows/genotype_batch.nf."
+        },
+        "zygosity_max_svlen": {
+            "type": "integer",
+            "default": 5000,
+            "description": "REVISE_DEL_ZYGOSITY: DELs this size and up are left alone (GenotypeSVs already follows depth there). Set equal to zygosity_min_svlen to disable. Used by workflows/genotype_batch.nf."
+        },
         "resolve_max_shard_size": {
             "type": "integer",
             "default": 500,
