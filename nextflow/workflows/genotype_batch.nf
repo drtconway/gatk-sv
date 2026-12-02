@@ -431,6 +431,7 @@ workflow {
             .mix(BCFTOOLS_FILL_TAGS_COMBINED.out.vcf.map { meta, v, tbi -> [ [id: 'combined'], v, tbi ] })
             .mix(COMPUTE_AFS_CLEANED.out.vcf.map { meta, v, tbi -> [ [id: 'cleaned'], v, tbi ] })
             .mix(COMPUTE_AFS_CLEANED.out.vcf.map { meta, v, tbi -> [ [id: 'cleaned_pass', filters: 'PASS,.'], v, tbi ] })
+            .mix(VCF_FILTER_GENOTYPES.out.scored_vcf.map { meta, v, tbi -> [ [id: 'scored_pass', filters: 'PASS,.'], v, tbi ] })
             .mix(COMPUTE_AFS_FILTERED.out.vcf.map { meta, v, tbi -> [ [id: 'filtered'], v, tbi ] })
             .mix(COMPUTE_AFS_FILTERED.out.vcf.map { meta, v, tbi -> [ [id: 'filtered_pass', filters: 'PASS,.'], v, tbi ] }),
         ped.map { meta, f -> f }.collect(),

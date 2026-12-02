@@ -24,6 +24,7 @@ include { SV_CONCORDANCE          } from '../../../modules/local/filter_genotype
 include { RECALIBRATE_GQ          } from '../../../modules/local/filter_genotypes/recalibrate_gq/main'
 include { FILTER_GENOTYPES_VCF    } from '../../../modules/local/filter_genotypes/filter_vcf/main'
 include { CONCAT_VCFS as CONCAT_FILTERED_VCFS } from '../../../modules/local/concat_vcfs/main'
+include { CONCAT_VCFS as CONCAT_SCORED_VCFS   } from '../../../modules/local/concat_vcfs/main'
 
 workflow VCF_FILTER_GENOTYPES {
     take:
@@ -94,6 +95,17 @@ workflow VCF_FILTER_GENOTYPES {
         genome_tracks
     )
 
+    // Scored but unfiltered, genome-wide: for choosing SL cutoffs (the QC's
+    // SL sweep), as upstream's ScoreGenotypes output.
+    CONCAT_SCORED_VCFS(
+        RECALIBRATE_GQ.out.vcf
+            .map { meta, v, tbi -> [ meta.contig, v, tbi ] }
+            .collect(flat: false)
+            .map { rows -> [ rows ] }
+            .combine(contig_names)
+            .map { rows, names -> contigOrdered([id: "${cohort_name}.scored"], rows, names) }
+    )
+
     FILTER_GENOTYPES_VCF(
         RECALIBRATE_GQ.out.vcf.map { meta, v, tbi -> [ meta + [id: "${cohort_name}.${meta.contig}.filter_genotypes"], v, tbi ] },
         ploidy_value,
@@ -113,5 +125,6 @@ workflow VCF_FILTER_GENOTYPES {
 
     emit:
     vcf             = CONCAT_FILTERED_VCFS.out.vcf      // channel: [ meta, vcf, vcf_tbi ]
+    scored_vcf      = CONCAT_SCORED_VCFS.out.vcf        // channel: [ meta, vcf, vcf_tbi ] -- SL-scored, not filtered
     joined_raw_calls = CONCAT_JOINED_RAW_CALLS.out.vcf  // channel: [ meta, vcf, vcf_tbi ]
 }

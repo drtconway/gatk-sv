@@ -191,6 +191,19 @@ trio_awk_lib='
         while ((getline line < file) > 0) { split(line, p, "\t"); nt++; C[nt] = p[1]; F[nt] = p[2]; M[nt] = p[3] }
     }
     function pct(a, b) { return b ? sprintf("%.1f", 100 * a / b) : "." }
+    # Which way an inconsistent trio is wrong (only called when !ok()):
+    #   de_novo_het / de_novo_hom: child carries it, both parents hom-ref.
+    #   hom_child_ref_parent: child hom-alt, one parent hom-ref, the other
+    #     a carrier (a child het called hom-alt, or a parent allele missed).
+    #   ref_child_hom_parent: child hom-ref with a hom-alt parent (a child
+    #     carrier missed, or a parent het called hom-alt).
+    #   het_child_hom_parents: child het, both parents hom-alt.
+    function pattern(c, f, m) {
+        if (c > 0 && f == 0 && m == 0) return c == 1 ? "de_novo_het" : "de_novo_hom"
+        if (c == 2) return "hom_child_ref_parent"
+        if (c == 0) return "ref_child_hom_parent"
+        return "het_child_hom_parents"
+    }
 '
 
 if [[ -s "$out/trios.txt" ]]; then
@@ -254,7 +267,8 @@ if [[ -s "$out/trios.txt" ]]; then
     fmt="%CHROM\t%INFO/SVTYPE\t%INFO/SVLEN\t$(info_or_dot AC)\t$(info_or_dot AN)\t$(info_or_dot ALGORITHMS)\t$(info_or_dot EVIDENCE)"
     fmt+="[\t%SAMPLE=%GT:$([[ $has_gq == 1 ]] && echo '%GQ' || echo '.')]\n"
     bcftools query -s "$members" -f "$fmt" "$vcf" \
-        | awk -F '\t' -v OFS='\t' -v trios="$out/trios.txt" -v has_gq="$has_gq" -v thresholds="$gq_thresholds" "$trio_awk_lib"'
+        | awk -F '\t' -v OFS='\t' -v trios="$out/trios.txt" -v has_gq="$has_gq" -v thresholds="$gq_thresholds" \
+              -v patfile="$out/inconsistency_patterns.tsv.tmp" "$trio_awk_lib"'
             function sizebin(l) {
                 if (l == ".") return "no_svlen"
                 if (l < 0) l = -l
@@ -272,7 +286,10 @@ if [[ -s "$out/trios.txt" ]]; then
                 if (c < 0 || f < 0 || m < 0) { n[key, "missing"]++; return }
                 n[key, "informative"]++
                 if (c > 0) n[key, "child_alt"]++
-                if (!ok(c, f, m)) n[key, "inconsistent"]++
+                if (!ok(c, f, m)) {
+                    n[key, "inconsistent"]++
+                    p = pattern(c, f, m); pat[key, p]++; patterns[p] = 1
+                }
                 if (c > 0 && f == 0 && m == 0) n[key, "de_novo"]++
                 if ((f == 1 && m == 0) || (f == 0 && m == 1)) {
                     n[key, "het_parent"]++
@@ -322,10 +339,110 @@ if [[ -s "$out/trios.txt" ]]; then
                           n[key, "de_novo"] + 0, pct(n[key, "de_novo"], inf), n[key, "missing"] + 0,
                           hp, n[key, "transmitted"] + 0, pct(n[key, "transmitted"], hp)
                 }
+                # Inconsistency patterns, unfiltered (gq_min 0), by SVTYPE,
+                # size and caller.
+                print "dimension", "stratum", "pattern", "count", "pct_of_inconsistent", "pct_of_informative" > patfile
+                for (i = 1; i <= nk; i++) {
+                    key = order[i]; split(key, kp, "\t")
+                    if (kp[3] != 0 || (kp[1] != "svtype" && kp[1] != "size" && kp[1] != "svtype_algorithms")) continue
+                    for (p in patterns)
+                        if (pat[key, p])
+                            print kp[1], kp[2], p, pat[key, p], pct(pat[key, p], n[key, "inconsistent"]),
+                                  pct(pat[key, p], n[key, "informative"]) > patfile
+                }
             }
         ' | { read -r h; echo "$h"; sort -t $'\t' -k1,1 -k2,2 -k3,3n; } > "$out/trio_strata.tsv"
+    { head -n 1 "$out/inconsistency_patterns.tsv.tmp"; tail -n +2 "$out/inconsistency_patterns.tsv.tmp" | sort -t $'\t' -k1,1 -k2,2 -k4,4nr; } \
+        > "$out/inconsistency_patterns.tsv"
+    rm -f "$out/inconsistency_patterns.tsv.tmp"
 else
     echo -e "dimension\tstratum\tgq_min" > "$out/trio_strata.tsv"
+    echo -e "dimension\tstratum\tpattern" > "$out/inconsistency_patterns.tsv"
+fi
+
+# ---- SL cutoff sweep ------------------------------------------------------
+
+# Only for a VCF scored by the GQ recalibrator (FORMAT/SL) and not yet
+# SL-filtered: simulates apply_sl_filter.py at each cutoff T, per class of
+# upstream's cutoff table (DEL/DUP split at 500 bp and 10 kb). A genotype
+# fails if its SL (negated for hom-ref) is below T and becomes a no-call; a
+# site whose no-call rate over all samples reaches ncr (upstream: 0.05) is
+# FILTERed (HIGH_NCR) and leaves the trio counts, as does a site left with
+# no carriers. T "none" applies no cutoff. Autosomes only.
+ncr=0.05
+sl_thresholds="none -100 -50 -25 0 25 50 75 100 125 150 175"
+has_sl=0; grep -q '^##FORMAT=<ID=SL,' <<< "$hdr" && has_sl=1
+
+if [[ $has_sl == 1 && -s "$out/trios.txt" ]]; then
+    bcftools query -l "$vcf" > "$out/sl_samples.txt"
+    bcftools query -f '%CHROM\t%INFO/SVTYPE\t%INFO/SVLEN[\t%GT:%SL]\n' "$vcf" \
+        | awk -F '\t' -v OFS='\t' -v trios="$out/trios.txt" -v samples="$out/sl_samples.txt" \
+              -v thresholds="$sl_thresholds" -v ncr="$ncr" "$trio_awk_lib"'
+            function slclass(t, l) {
+                if (t != "DEL" && t != "DUP") return t
+                if (l == ".") return t " no_svlen"
+                if (l < 0) l = -l
+                return t " " (l < 500 ? "<500" : l < 10000 ? "500-10k" : ">=10k")
+            }
+            BEGIN {
+                read_trios(trios); nth = split(thresholds, th, " ")
+                while ((getline s < samples) > 0) { ns++; col[s] = ns + 3 }
+            }
+            $1 ~ /^(chr)?[XYM]/ { next }
+            {
+                cls = slclass($2, $3)
+                if (!(cls in seen)) { seen[cls] = 1; order[++nc] = cls }
+                # Per sample: dosage and signed SL (negated for hom-ref).
+                for (i = 4; i <= NF; i++) {
+                    colon = index($i, ":"); gt = substr($i, 1, colon - 1); sl = substr($i, colon + 1)
+                    d[i] = dose(gt); nocall[i] = (gt ~ /\./)
+                    ssl[i] = (sl == "." || d[i] < 0) ? "" : (d[i] == 0 ? -sl : sl + 0)
+                }
+                for (j = 1; j <= nth; j++) {
+                    T = th[j]; key = cls SUBSEP T
+                    n_nc = 0; carriers = 0
+                    for (i = 4; i <= NF; i++) {
+                        fail = (T != "none" && ssl[i] != "" && ssl[i] + 0 < T + 0)
+                        dd[i] = fail ? -1 : d[i]
+                        if (nocall[i] || fail) n_nc++
+                        if (dd[i] > 0) carriers++
+                    }
+                    if (n_nc / (NF - 3) >= ncr) { n[key, "sites_high_ncr"]++; continue }
+                    if (carriers == 0) { n[key, "sites_no_carrier"]++; continue }
+                    n[key, "sites_kept"]++
+                    for (k = 1; k <= nt; k++) {
+                        # A trio counts if any member carries it before
+                        # filtering, as in the passes above.
+                        if (!(d[col[C[k]]] > 0 || d[col[F[k]]] > 0 || d[col[M[k]]] > 0)) continue
+                        c = dd[col[C[k]]]; f = dd[col[F[k]]]; m = dd[col[M[k]]]
+                        if (c < 0 || f < 0 || m < 0) { n[key, "missing"]++; continue }
+                        n[key, "informative"]++
+                        if (c > 0) n[key, "child_alt"]++
+                        if (!ok(c, f, m)) n[key, "inconsistent"]++
+                        if (c > 0 && f == 0 && m == 0) n[key, "de_novo"]++
+                        if ((f == 1 && m == 0) || (f == 0 && m == 1)) {
+                            n[key, "het_parent"]++
+                            if (c > 0) n[key, "transmitted"]++
+                        }
+                    }
+                }
+            }
+            END {
+                print "class", "sl_cutoff", "sites_kept", "sites_high_ncr", "sites_no_carrier", "informative", "child_alt",
+                      "inconsistent", "pct_inconsistent", "de_novo", "pct_de_novo", "missing",
+                      "het_parent", "transmitted", "pct_transmitted"
+                for (i = 1; i <= nc; i++)
+                    for (j = 1; j <= nth; j++) {
+                        key = order[i] SUBSEP th[j]; inf = n[key, "informative"] + 0; hp = n[key, "het_parent"] + 0
+                        print order[i], th[j], n[key, "sites_kept"] + 0, n[key, "sites_high_ncr"] + 0,
+                              n[key, "sites_no_carrier"] + 0, inf, n[key, "child_alt"] + 0,
+                              n[key, "inconsistent"] + 0, pct(n[key, "inconsistent"], inf),
+                              n[key, "de_novo"] + 0, pct(n[key, "de_novo"], inf), n[key, "missing"] + 0,
+                              hp, n[key, "transmitted"] + 0, pct(n[key, "transmitted"], hp)
+                    }
+            }
+        ' > "$out/sl_sweep.tsv"
+    rm -f "$out/sl_samples.txt"
 fi
 
 # ---- Summary --------------------------------------------------------------
@@ -355,4 +472,12 @@ fi
     [[ $has_gq == 1 ]] || echo "(no FORMAT/GQ in this VCF)"
     awk -F '\t' 'NR == 1 || $1 == "gq_min" || ($1 == "svtype" && $3 == 0)' "$out/trio_strata.tsv" \
         | cut -f 2- | { read -r h; echo "$h"; sort -t $'\t' -k1,1 -k2,2n; }
+    echo
+    echo "== Inconsistency patterns, pooled over trios (inconsistency_patterns.tsv; also by size and caller)"
+    awk -F '\t' 'NR == 1 || $1 == "svtype"' "$out/inconsistency_patterns.tsv" | cut -f 2-
+    if [[ -f "$out/sl_sweep.tsv" ]]; then
+        echo
+        echo "== SL cutoff sweep, simulating apply_sl_filter.py with NCR >= ${ncr} (sl_sweep.tsv)"
+        cat "$out/sl_sweep.tsv"
+    fi
 } | tee "$out/summary.txt"

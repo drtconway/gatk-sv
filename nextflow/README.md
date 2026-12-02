@@ -2625,6 +2625,28 @@ and `SVConcordance`). New params, fetched by `fetch_static_resources.sh`:
 `gq_recalibrator_model`, `sl_cutoff_table`, `gq_track_{repeatmasker,segdup,
 simple_repeats,umap100,umap24}`.
 
+**First cohort run** (`qc/filtered_pass` against `qc/cleaned_pass`):
+39,452 → 33,888 PASS sites; de novo 2.5% → 2.0%, transmission 48.0% →
+48.5%, inconsistency 12.1% → 12.0%. The gain is nearly all DEL (de novo
+1.8% → 1.0%, transmission 49.4%), at the cost of ~5,100 DELs, mostly
+500 bp–5 kb, where upstream's cutoff (150) is strict. DUP (2.9% → 2.7%)
+and INS (3.4% → 3.2%) barely move: upstream's cutoffs for them are
+lenient, and DUPs over 10 kb have none. Most inconsistency is not de novo
+(`manta,wham` DELs: 16.0% inconsistent, 0.2% de novo).
+
+To see why, and to fit cutoffs to this cohort, the QC script now writes:
+- `inconsistency_patterns.tsv`: inconsistent trios by which way they are
+  wrong (de novo; hom-alt child with a hom-ref parent; hom-ref child with
+  a hom-alt parent; het child of two hom-alt parents), by SVTYPE, size and
+  caller.
+- `sl_sweep.tsv`, for an SL-scored, unfiltered VCF: trio metrics and sites
+  kept at each SL cutoff, per class of the cutoff table, simulating
+  `apply_sl_filter.py` including the 5% no-call-rate site filter.
+The scored VCF is published as `filter_genotypes/cohort.scored.vcf.gz` and
+QC'd as `qc/scored_pass`. A cohort-specific cutoff table then goes in via
+`--sl_cutoff_table`, rerunning only the filter step. Both checked on a
+synthetic 40-sample VCF covering each pattern and the NCR rule.
+
 Not implemented: RefineComplexVariants (upstream's step between CleanVcf
 and SVConcordance), cutoff optimisation from truth labels
 (ScoreGenotypes' `truth_json` mode: our trios could supply them), and
