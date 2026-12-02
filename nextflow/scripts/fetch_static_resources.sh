@@ -66,6 +66,13 @@ line1_reference https://storage.googleapis.com/gatk-sv-resources-public/hg38/v0/
 hervk_reference https://storage.googleapis.com/gatk-sv-resources-public/hg38/v0/sv-resources/resources/v1/HERVK.sorted.bed.gz
 intron_reference https://storage.googleapis.com/gatk-sv-resources-public/hg38/v0/sv-resources/resources/v1/gencode.v39.CDS.intron.tsv.gz
 par_bed https://storage.googleapis.com/gatk-sv-resources-public/hg38/v0/sv-resources/resources/v1/hg38.par.bed
+gq_recalibrator_model https://storage.googleapis.com/gatk-sv-resources-public/hg38/v0/sv-resources/resources/v1/gatk-sv-recalibrator.aou_phase_1.v1.model
+sl_cutoff_table https://storage.googleapis.com/gatk-sv-resources-public/hg38/v0/sv-resources/resources/v1/baseline_sl_cutoffs.tsv
+gq_track_repeatmasker https://storage.googleapis.com/gatk-sv-resources-public/hg38/v0/sv-resources/resources/v1/ucsc-genome-tracks/hg38-RepeatMasker.bed.gz
+gq_track_segdup https://storage.googleapis.com/gatk-sv-resources-public/hg38/v0/sv-resources/resources/v1/ucsc-genome-tracks/hg38-Segmental-Dups.bed.gz
+gq_track_simple_repeats https://storage.googleapis.com/gatk-sv-resources-public/hg38/v0/sv-resources/resources/v1/ucsc-genome-tracks/hg38-Simple-Repeats.bed.gz
+gq_track_umap100 https://storage.googleapis.com/gatk-sv-resources-public/hg38/v0/sv-resources/resources/v1/ucsc-genome-tracks/hg38_umap_s100.bed.gz
+gq_track_umap24 https://storage.googleapis.com/gatk-sv-resources-public/hg38/v0/sv-resources/resources/v1/ucsc-genome-tracks/hg38_umap_s24.bed.gz
 "
 
 declare -a param_lines=()

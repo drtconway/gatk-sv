@@ -249,6 +249,53 @@
             "exists": true,
             "description": "Pseudoautosomal regions BED (plain), for sex-aware AN/AC/AF on the cleaned cohort VCF (compute_AFs.py --par). Required by workflows/genotype_batch.nf."
         },
+        "gq_recalibrator_model": {
+            "type": "string",
+            "format": "file-path",
+            "exists": true,
+            "description": "Pretrained GQ recalibrator (XGBoostMinGqVariantFilter) model; upstream's default is the All of Us phase 1 model. Required by workflows/genotype_batch.nf."
+        },
+        "sl_cutoff_table": {
+            "type": "string",
+            "format": "file-path",
+            "exists": true,
+            "description": "SL cutoffs by SVTYPE and size for genotype filtering (upstream's baseline_sl_cutoffs.tsv). Required by workflows/genotype_batch.nf."
+        },
+        "gq_track_repeatmasker": {
+            "type": "string",
+            "format": "file-path",
+            "exists": true,
+            "description": "UCSC RepeatMasker track (bgzipped BED), a GQ recalibrator feature. Required by workflows/genotype_batch.nf."
+        },
+        "gq_track_segdup": {
+            "type": "string",
+            "format": "file-path",
+            "exists": true,
+            "description": "UCSC segmental duplications track (bgzipped BED), a GQ recalibrator feature. Required by workflows/genotype_batch.nf."
+        },
+        "gq_track_simple_repeats": {
+            "type": "string",
+            "format": "file-path",
+            "exists": true,
+            "description": "UCSC simple repeats track (bgzipped BED), a GQ recalibrator feature. Required by workflows/genotype_batch.nf."
+        },
+        "gq_track_umap100": {
+            "type": "string",
+            "format": "file-path",
+            "exists": true,
+            "description": "Umap k=100 mappability track (bgzipped BED), a GQ recalibrator feature. Required by workflows/genotype_batch.nf."
+        },
+        "gq_track_umap24": {
+            "type": "string",
+            "format": "file-path",
+            "exists": true,
+            "description": "Umap k=24 mappability track (bgzipped BED), a GQ recalibrator feature. Required by workflows/genotype_batch.nf."
+        },
+        "no_call_rate_cutoff": {
+            "type": "number",
+            "default": 0.05,
+            "description": "Genotype filtering: sites whose no-call rate after SL filtering exceeds this are FILTERed (upstream's no_call_rate_cutoff; 1 disables). Used by workflows/genotype_batch.nf."
+        },
         "resolve_max_shard_size": {
             "type": "integer",
             "default": 500,

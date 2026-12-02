@@ -773,6 +773,7 @@ the fix reruns everything after Manta. Neither tier of the
 | MakeCohortVcf: ResolveComplexVariants | `vcf_resolve_complex_variants` | Done; real cohort, but inversions only after the `convertInversion.py` fix (not yet rerun) |
 | MakeCohortVcf: GenotypeComplexVariants | `vcf_genotype_complex_variants` | Done; real cohort |
 | MakeCohortVcf: CleanVcf | `vcf_clean_vcf` | Done; real cohort |
+| JoinRawCalls, SVConcordance, ScoreGenotypes, FilterGenotypes | `vcf_filter_genotypes` | Built; not yet run on the cohort |
 | AnnotateVcf | `COMPUTE_AFS` only (sex-aware AN/AC/AF) | Rest not started |
 
 What the output is, as of now:
@@ -787,6 +788,8 @@ What the output is, as of now:
   (cross-caller duplicates merged), `resolve_complex/`, `genotype_complex/`.
   `<cohort>.genotyped.depth.vcf.gz` is expected to be empty: there is no
   depth caller yet.
+- Next: `filter_genotypes/cohort.filtered.with_af.vcf.gz`, the same after
+  genotype filtering (built, not yet run on the cohort).
 - Still missing from it: genotype filtering, outlier-sample filtering,
   depth-only CNVs, functional annotation. Male chrX/chrY GTs are diploid
   notation, as upstream; AF accounts for that.
@@ -2587,6 +2590,49 @@ Adopting it reruns everything downstream of Manta's standardized VCFs
 reran 124 of 205 tasks, then cached all 205. Wham's calls are unchanged:
 upstream runs `convertInversion.py` on Manta's output only.
 
+### Genotype filtering: JoinRawCalls, SVConcordance, ScoreGenotypes, FilterGenotypes
+
+Upstream's recommended steps after CleanVcf, in
+`subworkflows/local/vcf_filter_genotypes`, on CleanVcf's output:
+
+1. **JoinRawCalls** (`JOIN_RAW_CALLS_PREP`, `GATK4_SVCLUSTER_JOIN_RAW_CALLS`
+   per contig): stage 1's Manta and Wham clustered VCFs (ClusterBatch's
+   outputs) concatenated, formatted for GATK, and joined across samples
+   with `SVCluster` (fast mode, single linkage, no sample overlap), as
+   `wdl/JoinRawCalls.wdl`.
+2. Per contig, **SVConcordance** (`SV_CONCORDANCE`): annotates the cleaned
+   VCF's genotypes with concordance against those raw calls. Needed
+   because the GQ model uses it as features (`CONC_ST`, `STATUS`,
+   `NON_REF_GENOTYPE_CONCORDANCE`, `VAR_PPV`, `TRUTH_AF`, ...).
+3. **ScoreGenotypes** (`RECALIBRATE_GQ`): GATK's
+   `XGBoostMinGqVariantFilter` with upstream's pretrained All of Us model
+   and five UCSC tracks (RepeatMasker, segdups, simple repeats, Umap
+   k=100/24) scores each genotype (`SL`) and rescales `GQ` from it
+   (original kept as `OGQ`), filtering nothing itself. Arguments are
+   upstream's cohort-mode defaults.
+4. **FilterGenotypes** (`FILTER_GENOTYPES_VCF`): `apply_sl_filter.py` sets
+   genotypes below the SL cutoff (upstream's `baseline_sl_cutoffs.tsv`, by
+   SVTYPE and size: DEL and DUP up to 10 kb, INS, INV) to no-call, FILTERs
+   sites with a no-call rate over `no_call_rate_cutoff` (0.05), drops sites
+   left without carriers (multiallelic CNVs kept), and cleans the header,
+   as `wdl/FilterGenotypes.wdl`.
+
+Then a genome-wide concat and `COMPUTE_AFS`, published as
+`${outdir}/filter_genotypes/cohort.filtered.with_af.vcf.gz`, and QC as
+`qc/filtered` and `qc/filtered_pass`. GATK steps use the GATK-SV fork image
+`mw-gatk-sv-53d5c2d` (checked on the HPC: it has `XGBoostMinGqVariantFilter`
+and `SVConcordance`). New params, fetched by `fetch_static_resources.sh`:
+`gq_recalibrator_model`, `sl_cutoff_table`, `gq_track_{repeatmasker,segdup,
+simple_repeats,umap100,umap24}`.
+
+Not implemented: RefineComplexVariants (upstream's step between CleanVcf
+and SVConcordance), cutoff optimisation from truth labels
+(ScoreGenotypes' `truth_json` mode: our trios could supply them), and
+MainVcfQc. Checked with `-stub-run` (231 tasks fresh, then fully cached)
+and by rendering the GATK command lines; not yet run for real. The
+pretrained model and cutoffs come from other cohorts, so the trio QC is
+the test of whether they suit this one.
+
 ### Not yet started
 
 Planned order:
@@ -2606,11 +2652,10 @@ Planned order:
    `GenotypeComplexVariants` (built, see
    [above](#genotypecomplexvariants-depth-genotyping-of-complex-svs)),
    `CleanVcf` (built, see [above](#cleanvcf-final-cleanup)). All four
-   built; next is running them on the cohort. This
-   is what makes the output clean to import into seqR, and the input
-   upstream's genotype filtering expects.
-   Then **genotype filtering** (`RecalibrateGq` + `FilterGenotypes`, see
-   the QC section above).
+   done on the cohort.
+   Then **genotype filtering**: built, see
+   [Genotype filtering](#genotype-filtering-joinrawcalls-svconcordance-scoregenotypes-filtergenotypes);
+   not yet run on the cohort.
 4. **`FilterBatchSamples`** (outlier-sample removal, `wdl/FilterBatch.wdl:79`).
    `PlotSVCountsPerSample` stays unbuilt: only plots.
 5. **`SVAnnotate`.**

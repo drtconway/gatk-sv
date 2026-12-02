@@ -38,6 +38,11 @@
 //     --line1_reference LINE1.sorted.bed.gz --hervk_reference HERVK.sorted.bed.gz \
 //     --intron_reference gencode.v39.CDS.intron.tsv.gz \
 //     --par_bed hg38.par.bed \
+//     --gq_recalibrator_model gatk-sv-recalibrator.aou_phase_1.v1.model \
+//     --sl_cutoff_table baseline_sl_cutoffs.tsv \
+//     --gq_track_repeatmasker hg38-RepeatMasker.bed.gz --gq_track_segdup hg38-Segmental-Dups.bed.gz \
+//     --gq_track_simple_repeats hg38-Simple-Repeats.bed.gz \
+//     --gq_track_umap100 hg38_umap_s100.bed.gz --gq_track_umap24 hg38_umap_s24.bed.gz \
 //     --outdir results
 //
 // Composes generate_batch_metrics.nf's own full chain (stage-1
@@ -81,6 +86,8 @@ include { VCF_CLEAN_VCF } from '../subworkflows/local/vcf_clean_vcf/main'
 include { PED_SEXES as PED_SEXES_AFS; pedSexes } from '../modules/local/ped_sexes/main'
 include { COMPUTE_AFS as COMPUTE_AFS_CLEANED } from '../modules/local/compute_afs/main'
 include { QC_SV_VCF                   } from '../modules/local/qc_sv_vcf/main'
+include { VCF_FILTER_GENOTYPES        } from '../subworkflows/local/vcf_filter_genotypes/main'
+include { COMPUTE_AFS as COMPUTE_AFS_FILTERED } from '../modules/local/compute_afs/main'
 include { validateParameters          } from 'plugin/nf-schema'
 
 workflow {
@@ -106,7 +113,10 @@ workflow {
         'clustering_config_part2', 'stratification_config_part2',
         'clustering_track_sr', 'clustering_track_sd', 'clustering_track_rm',
         'cytobands', 'cytobands_tbi', 'mei_bed',
-        'line1_reference', 'hervk_reference', 'intron_reference', 'par_bed'
+        'line1_reference', 'hervk_reference', 'intron_reference', 'par_bed',
+        'gq_recalibrator_model', 'sl_cutoff_table',
+        'gq_track_repeatmasker', 'gq_track_segdup', 'gq_track_simple_repeats',
+        'gq_track_umap100', 'gq_track_umap24'
     ].each { p ->
         if (!params[p]) {
             error "genotype_batch.nf requires --${p}"
@@ -387,12 +397,42 @@ workflow {
 
     COMPUTE_AFS_CLEANED.out.vcf.view { meta, v, i -> "Cleaned cohort VCF: ${v}" }
 
+    // --- Genotype filtering (JoinRawCalls, SVConcordance, ScoreGenotypes, FilterGenotypes) ---
+
+    VCF_FILTER_GENOTYPES(
+        VCF_CLEAN_VCF.out.vcf,
+        caller_vcfs,
+        VCFS_GENERATE_BATCH_METRICS.out.ploidy_table.map { list -> [ [id: 'ploidy'], list[0] ] },
+        contig_list,
+        fasta,
+        fasta_fai,
+        dict,
+        file(params.gq_recalibrator_model),
+        [ params.gq_track_repeatmasker, params.gq_track_segdup, params.gq_track_simple_repeats,
+          params.gq_track_umap100, params.gq_track_umap24 ].collect { file(it) },
+        file(params.sl_cutoff_table),
+        (params.no_call_rate_cutoff ?: 0.05) as Double,
+        'cohort'
+    )
+
+    COMPUTE_AFS_FILTERED(
+        VCF_FILTER_GENOTYPES.out.vcf.map { meta, v, tbi -> [ [id: 'cohort.filtered.with_af'], v, tbi ] },
+        PED_SEXES_AFS.out.ped.map { meta, p -> p }.collect(),
+        file(params.par_bed),
+        params.chr_x ?: 'chrX',
+        params.chr_y ?: 'chrY'
+    )
+
+    COMPUTE_AFS_FILTERED.out.vcf.view { meta, v, i -> "Genotype-filtered cohort VCF: ${v}" }
+
     // QC of each stage's output, published to ${outdir}/qc/<id>/summary.txt.
     QC_SV_VCF(
         GENOTYPE_BATCH.out.genotyped_pesr_vcf.map { meta, v, tbi -> [ [id: 'genotyped_pesr'], v, tbi ] }
             .mix(BCFTOOLS_FILL_TAGS_COMBINED.out.vcf.map { meta, v, tbi -> [ [id: 'combined'], v, tbi ] })
             .mix(COMPUTE_AFS_CLEANED.out.vcf.map { meta, v, tbi -> [ [id: 'cleaned'], v, tbi ] })
-            .mix(COMPUTE_AFS_CLEANED.out.vcf.map { meta, v, tbi -> [ [id: 'cleaned_pass', filters: 'PASS,.'], v, tbi ] }),
+            .mix(COMPUTE_AFS_CLEANED.out.vcf.map { meta, v, tbi -> [ [id: 'cleaned_pass', filters: 'PASS,.'], v, tbi ] })
+            .mix(COMPUTE_AFS_FILTERED.out.vcf.map { meta, v, tbi -> [ [id: 'filtered'], v, tbi ] })
+            .mix(COMPUTE_AFS_FILTERED.out.vcf.map { meta, v, tbi -> [ [id: 'filtered_pass', filters: 'PASS,.'], v, tbi ] }),
         ped.map { meta, f -> f }.collect(),
         file("${pipelineRoot}/scripts/qc_genotyped_vcf.sh")
     )
