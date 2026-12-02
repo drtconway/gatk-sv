@@ -2666,6 +2666,12 @@ Estimated: ~36.9k autosomal PASS sites instead of 33.9k, de novo ~1.7%
 instead of 2.0%. CPX has no cutoff, as upstream (0.5% de novo). Stricter DUP
 cutoffs no-call many carrier genotypes at the sites they keep.
 
+Cohort run with this table (`qc/filtered_pass`): 36,395 PASS sites
+(upstream's cutoffs: 33,888), 11.9% inconsistent, 1.7% de novo, 49.1%
+transmission (12.0%, 2.0%, 48.5%), as the sweep predicted. DEL 17,131 →
+20,600 sites at 0.9% de novo; DUP 1.8%; INS 2.9%, now over half of all
+remaining de novos (short Manta INS: 3.7% under 100 bp).
+
 **Zygosity, not false calls, is most of what remains.** In
 `qc/filtered_pass`, two mirror-image patterns (hom-alt child with a
 hom-ref parent: 43,368; hom-ref child with a hom-alt parent: 42,754) make
