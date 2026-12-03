@@ -390,14 +390,16 @@ fi
 # fails if its SL (negated for hom-ref) is below T and becomes a no-call; a
 # site whose no-call rate over all samples reaches ncr (upstream: 0.05) is
 # FILTERed (HIGH_NCR) and leaves the trio counts, as does a site left with
-# no carriers. T "none" applies no cutoff. Autosomes only.
+# no carriers. T "none" applies no cutoff. Autosomes only. Each class is
+# split further: "srbg_only" sites have HIGH_SR_BACKGROUND but not
+# BOTHSIDES_SUPPORT.
 ncr=0.05
 sl_thresholds="none -100 -50 -25 0 25 50 75 100 125 150 175"
 has_sl=0; grep -q '^##FORMAT=<ID=SL,' <<< "$hdr" && has_sl=1
 
 if [[ $has_sl == 1 && -s "$out/trios.txt" ]]; then
     bcftools query -l "$vcf" > "$out/sl_samples.txt"
-    bcftools query -f '%CHROM\t%INFO/SVTYPE\t%INFO/SVLEN[\t%GT:%SL]\n' "$vcf" \
+    bcftools query -f "%CHROM\t%INFO/SVTYPE\t%INFO/SVLEN\t$(info_or_dot BOTHSIDES_SUPPORT)\t$(info_or_dot HIGH_SR_BACKGROUND)[\t%GT:%SL]\n" "$vcf" \
         | awk -F '\t' -v OFS='\t' -v trios="$out/trios.txt" -v samples="$out/sl_samples.txt" \
               -v thresholds="$sl_thresholds" -v ncr="$ncr" "$trio_awk_lib"'
             function slclass(t, l) {
@@ -408,14 +410,16 @@ if [[ $has_sl == 1 && -s "$out/trios.txt" ]]; then
             }
             BEGIN {
                 read_trios(trios); nth = split(thresholds, th, " ")
-                while ((getline s < samples) > 0) { ns++; col[s] = ns + 3 }
+                while ((getline s < samples) > 0) { ns++; col[s] = ns + 5 }
             }
             $1 ~ /^(chr)?[XYM]/ { next }
             {
-                cls = slclass($2, $3)
+                # HIGH_SR_BACKGROUND without BOTHSIDES_SUPPORT is where most
+                # trio errors sit (site_trio.tsv), so sweep it separately.
+                cls = slclass($2, $3) ($5 == "1" && $4 != "1" ? " srbg_only" : "")
                 if (!(cls in seen)) { seen[cls] = 1; order[++nc] = cls }
                 # Per sample: dosage and signed SL (negated for hom-ref).
-                for (i = 4; i <= NF; i++) {
+                for (i = 6; i <= NF; i++) {
                     colon = index($i, ":"); gt = substr($i, 1, colon - 1); sl = substr($i, colon + 1)
                     d[i] = dose(gt); nocall[i] = (gt ~ /\./)
                     ssl[i] = (sl == "." || d[i] < 0) ? "" : (d[i] == 0 ? -sl : sl + 0)
@@ -423,13 +427,13 @@ if [[ $has_sl == 1 && -s "$out/trios.txt" ]]; then
                 for (j = 1; j <= nth; j++) {
                     T = th[j]; key = cls SUBSEP T
                     n_nc = 0; carriers = 0
-                    for (i = 4; i <= NF; i++) {
+                    for (i = 6; i <= NF; i++) {
                         fail = (T != "none" && ssl[i] != "" && ssl[i] + 0 < T + 0)
                         dd[i] = fail ? -1 : d[i]
                         if (nocall[i] || fail) n_nc++
                         if (dd[i] > 0) carriers++
                     }
-                    if (n_nc / (NF - 3) >= ncr) { n[key, "sites_high_ncr"]++; continue }
+                    if (n_nc / (NF - 5) >= ncr) { n[key, "sites_high_ncr"]++; continue }
                     if (carriers == 0) { n[key, "sites_no_carrier"]++; continue }
                     n[key, "sites_kept"]++
                     for (k = 1; k <= nt; k++) {
