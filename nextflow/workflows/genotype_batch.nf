@@ -90,6 +90,7 @@ include { VCF_FILTER_GENOTYPES        } from '../subworkflows/local/vcf_filter_g
 include { COMPUTE_AFS as COMPUTE_AFS_FILTERED } from '../modules/local/compute_afs/main'
 include { REVISE_DEL_ZYGOSITY         } from '../modules/local/revise_del_zygosity/main'
 include { FILTER_TR_SR_BACKGROUND     } from '../modules/local/filter_tr_sr_background/main'
+include { DENOVO_SVS                  } from '../modules/local/denovo_svs/main'
 include { validateParameters          } from 'plugin/nf-schema'
 
 workflow {
@@ -442,6 +443,23 @@ workflow {
     )
 
     COMPUTE_AFS_FILTERED.out.vcf.view { meta, v, i -> "Genotype-filtered cohort VCF: ${v}" }
+
+    // De novo SVs in complete trios, checked against the raw caller calls
+    // (not in the main GATK-SV pipeline; after its RunDeNovoSVs). Raw VCFs
+    // sorted by caller so the task hash is stable.
+    raw_for_denovo = caller_vcfs
+        .map { meta, v, tbi -> [ meta.id, v, tbi ] }
+        .collect(flat: false)
+        .map { rows -> rows.sort { it[0] } }
+    DENOVO_SVS(
+        COMPUTE_AFS_FILTERED.out.vcf.map { meta, v, tbi -> [ [id: 'cohort'], v, tbi ] },
+        raw_for_denovo.map { rows -> rows.collect { it[1] } },
+        raw_for_denovo.map { rows -> rows.collect { it[2] } },
+        ped.map { meta, f -> f }.collect(),
+        file("${pipelineRoot}/scripts/denovo_svs.py")
+    )
+
+    DENOVO_SVS.out.summary.view { meta, s -> "De novo SVs: ${s}" }
 
     // QC of each stage's output, published to ${outdir}/qc/<id>/summary.txt.
     QC_SV_VCF(

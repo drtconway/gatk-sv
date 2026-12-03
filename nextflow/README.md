@@ -2730,6 +2730,35 @@ transmit normally (50.7%), so they are real sites with scattered genotype
 errors, and SL doesn't separate those either (cutoff 75: 2.2%, −7% sites;
 100: 1.9%, −22%).
 
+### De novo SVs (`DENOVO_SVS`)
+
+Even at 1.0%, the trio QC's de novos are ~69 per child, where the true
+rate is well under one, so almost every child-only call is an error.
+Upstream handles this outside the main pipeline (`wdl/RunDeNovoSVs.wdl`,
+`src/denovo/denovo_svs.py`): each candidate is checked against the parents'
+raw caller calls and depth. `scripts/denovo_svs.py` reimplements the checks
+this pipeline has data for, without pandas/pybedtools (stdlib + bcftools,
+sv-pipeline image). Candidates: child carrier with both parents hom-ref, PASS
+autosomal sites of the final VCF, complete trios only. Each gets the first
+check it fails, in upstream's order: INFO/AF > 0.05; DEL/DUP > 5 kb with
+the child's RD_CN equal to a parent's; DEL/DUP/INS with no matching raw call
+in the child, or with one in either parent (raw calls = the stage-1
+per-caller VCFs, our ClusterBatch; reciprocal overlap ≥ 0.5, INS within
+100 bp, DUP and INS match each other); DEL/DUP < 1 kb with SR-only evidence
+and no `BOTHSIDES_SUPPORT`; DEL with RD_CN 2–3 and PE-only evidence; a
+parent's GQ/PE_GQ/SR_GQ ≤ 0; Manta-only SR-only INS with GQ 0 or
+`HIGH_SR_BACKGROUND`; duplicate CPX. INV, CPX and CTX skip the raw checks, as
+upstream. Left out for lack of inputs: gnomAD AF, the depth caller's raw
+calls, genomic-disorder rescue, and the parents' bincov coverage check.
+Upstream's config isn't in this repo, so the thresholds are my choices
+(script options, set through `ext.args`).
+
+Outputs in `${outdir}/denovo/`: `cohort.denovo.tsv` (PASS calls),
+`cohort.candidates.tsv` (every candidate with its result) and
+`cohort.summary.txt` (results by SVTYPE, de novos per child). The VCF is
+not changed. Tested on synthetic data covering each check, and as a real
+(containerless) module run; not yet run on the cohort.
+
 Not implemented: RefineComplexVariants (upstream's step between CleanVcf
 and SVConcordance), cutoff optimisation from truth labels
 (ScoreGenotypes' `truth_json` mode: our trios could supply them), and
