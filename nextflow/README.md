@@ -2699,6 +2699,33 @@ with carrier-like depth left alone). DELs under 1 kb show the same pattern
 PE/SR genotyping itself. RDN0355-00 stands out on these DELs with depth
 (12.1% de novo, others ~1%): its depth data is worth checking.
 
+**Tandem-repeat split-read calls.** After the zygosity revision,
+`qc/filtered_pass` had 11.1% inconsistent and 1.7% de novo (17,266), and
+84% of the de novos sat at sites flagged `HIGH_SR_BACKGROUND` without
+`BOTHSIDES_SUPPORT` (19% of sites; INS 4.4% de novo, DEL 7.9%, DUP 11.9%,
+against ≤1% for every other flag combination; QC's `flags` stratum and
+`site_trio.tsv`). `scripts/site_context.sh` against the GQ model's UCSC
+tracks put the worst of them in simple repeats at AF < 20%: de novo 10–17%,
+transmission 28–41%, so unreliable sites, not missed parental carriers.
+Mappability and segdups made little difference. The SL sweep, split by
+this flag (`srbg_only` classes, on `cohort.scored.vcf.gz`), showed SL can't
+fix them for DEL/DUP < 500 bp (DEL still 6.7% de novo at cutoff 100, DUP
+8.7%) and only gradually for INS (3.4% at 25 to 2.4% at 100, −29% sites);
+DEL 500 bp–10 kb separates well and the cutoff of 100 already handles it.
+
+So `FILTER_TR_SR_BACKGROUND` (after `REVISE_DEL_ZYGOSITY`, before
+`COMPUTE_AFS`) FILTERs `TR_SR_BACKGROUND` on sites with
+`HIGH_SR_BACKGROUND` and no `BOTHSIDES_SUPPORT`, INFO/AF < 0.2
+(`tr_filter_max_af`), INS of any size or DEL/DUP under 500 bp
+(`tr_filter_max_svlen`), within 50 bp (`tr_filter_pad`) of a simple repeat
+(`gq_track_simple_repeats`). Records are kept, so seqR still shows them.
+Estimated from `site_trio.tsv`: 2,688 sites (7.4%) filtered, carrying 7,404
+de novos (12.5%, transmission 36.7%); kept sites 1.0% de novo (DEL 0.5%,
+DUP 1.0%, INS 1.9%), transmission ~50%. Tested with local bcftools/bedtools
+on each case. Most of the remaining INS excess is the same flag outside
+repeats (3.6–5.4% de novo); a stricter SL cutoff for those alone (~75) is
+the next thing to try.
+
 Not implemented: RefineComplexVariants (upstream's step between CleanVcf
 and SVConcordance), cutoff optimisation from truth labels
 (ScoreGenotypes' `truth_json` mode: our trios could supply them), and

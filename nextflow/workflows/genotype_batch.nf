@@ -89,6 +89,7 @@ include { QC_SV_VCF                   } from '../modules/local/qc_sv_vcf/main'
 include { VCF_FILTER_GENOTYPES        } from '../subworkflows/local/vcf_filter_genotypes/main'
 include { COMPUTE_AFS as COMPUTE_AFS_FILTERED } from '../modules/local/compute_afs/main'
 include { REVISE_DEL_ZYGOSITY         } from '../modules/local/revise_del_zygosity/main'
+include { FILTER_TR_SR_BACKGROUND     } from '../modules/local/filter_tr_sr_background/main'
 include { validateParameters          } from 'plugin/nf-schema'
 
 workflow {
@@ -423,8 +424,17 @@ workflow {
         (params.zygosity_max_svlen ?: 5000) as Integer
     )
 
+    // Site filter for split-read calls in tandem repeats (not in GATK-SV; see the module).
+    FILTER_TR_SR_BACKGROUND(
+        REVISE_DEL_ZYGOSITY.out.vcf.map { meta, v, tbi -> [ [id: 'cohort.filtered.tr_filtered'], v, tbi ] },
+        file(params.gq_track_simple_repeats),
+        (params.tr_filter_max_af != null ? params.tr_filter_max_af : 0.2) as Double,
+        (params.tr_filter_max_svlen ?: 500) as Integer,
+        (params.tr_filter_pad ?: 50) as Integer
+    )
+
     COMPUTE_AFS_FILTERED(
-        REVISE_DEL_ZYGOSITY.out.vcf.map { meta, v, tbi -> [ [id: 'cohort.filtered.with_af'], v, tbi ] },
+        FILTER_TR_SR_BACKGROUND.out.vcf.map { meta, v, tbi -> [ [id: 'cohort.filtered.with_af'], v, tbi ] },
         PED_SEXES_AFS.out.ped.map { meta, p -> p }.collect(),
         file(params.par_bed),
         params.chr_x ?: 'chrX',

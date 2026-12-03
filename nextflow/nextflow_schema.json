@@ -306,6 +306,21 @@
             "default": 5000,
             "description": "REVISE_DEL_ZYGOSITY: DELs this size and up are left alone (GenotypeSVs already follows depth there). Set equal to zygosity_min_svlen to disable. Used by workflows/genotype_batch.nf."
         },
+        "tr_filter_max_af": {
+            "type": "number",
+            "default": 0.2,
+            "description": "FILTER_TR_SR_BACKGROUND: HIGH_SR_BACKGROUND sites without BOTHSIDES_SUPPORT in a simple repeat (gq_track_simple_repeats) are FILTERed TR_SR_BACKGROUND below this AF. Set 0 to disable. Used by workflows/genotype_batch.nf."
+        },
+        "tr_filter_max_svlen": {
+            "type": "integer",
+            "default": 500,
+            "description": "FILTER_TR_SR_BACKGROUND: DEL/DUP this size and up are left alone (INS of any size are tested). Used by workflows/genotype_batch.nf."
+        },
+        "tr_filter_pad": {
+            "type": "integer",
+            "default": 50,
+            "description": "FILTER_TR_SR_BACKGROUND: a site within this many bp of a simple repeat counts as in it. Used by workflows/genotype_batch.nf."
+        },
         "resolve_max_shard_size": {
             "type": "integer",
             "default": 500,
