@@ -43,6 +43,8 @@
 //     --gq_track_repeatmasker hg38-RepeatMasker.bed.gz --gq_track_segdup hg38-Segmental-Dups.bed.gz \
 //     --gq_track_simple_repeats hg38-Simple-Repeats.bed.gz \
 //     --gq_track_umap100 hg38_umap_s100.bed.gz --gq_track_umap24 hg38_umap_s24.bed.gz \
+//     --protein_coding_gtf gencode.v47.basic.protein_coding.canonical.gtf \
+//     --noncoding_bed noncoding.sort.hg38.bed \
 //     --outdir results
 //
 // Composes generate_batch_metrics.nf's own full chain (stage-1
@@ -91,6 +93,7 @@ include { COMPUTE_AFS as COMPUTE_AFS_FILTERED } from '../modules/local/compute_a
 include { REVISE_DEL_ZYGOSITY         } from '../modules/local/revise_del_zygosity/main'
 include { FILTER_TR_SR_BACKGROUND     } from '../modules/local/filter_tr_sr_background/main'
 include { DENOVO_SVS                  } from '../modules/local/denovo_svs/main'
+include { SVANNOTATE                  } from '../modules/local/svannotate/main'
 include { validateParameters          } from 'plugin/nf-schema'
 
 workflow {
@@ -119,7 +122,7 @@ workflow {
         'line1_reference', 'hervk_reference', 'intron_reference', 'par_bed',
         'gq_recalibrator_model', 'sl_cutoff_table',
         'gq_track_repeatmasker', 'gq_track_segdup', 'gq_track_simple_repeats',
-        'gq_track_umap100', 'gq_track_umap24'
+        'gq_track_umap100', 'gq_track_umap24', 'protein_coding_gtf', 'noncoding_bed'
     ].each { p ->
         if (!params[p]) {
             error "genotype_batch.nf requires --${p}"
@@ -443,6 +446,16 @@ workflow {
     )
 
     COMPUTE_AFS_FILTERED.out.vcf.view { meta, v, i -> "Genotype-filtered cohort VCF: ${v}" }
+
+    // Gene and noncoding-element consequences (upstream's AnnotateVcf,
+    // functional annotation only): the VCF for seqR.
+    SVANNOTATE(
+        COMPUTE_AFS_FILTERED.out.vcf.map { meta, v, tbi -> [ [id: 'cohort.annotated'], v, tbi ] },
+        file(params.protein_coding_gtf),
+        file(params.noncoding_bed)
+    )
+
+    SVANNOTATE.out.vcf.view { meta, v, i -> "Annotated cohort VCF: ${v}" }
 
     // De novo SVs in complete trios, checked against the raw caller calls
     // (not in the main GATK-SV pipeline; after its RunDeNovoSVs). Raw VCFs

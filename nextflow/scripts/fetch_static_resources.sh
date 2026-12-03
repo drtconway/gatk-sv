@@ -73,6 +73,8 @@ gq_track_segdup https://storage.googleapis.com/gatk-sv-resources-public/hg38/v0/
 gq_track_simple_repeats https://storage.googleapis.com/gatk-sv-resources-public/hg38/v0/sv-resources/resources/v1/ucsc-genome-tracks/hg38-Simple-Repeats.bed.gz
 gq_track_umap100 https://storage.googleapis.com/gatk-sv-resources-public/hg38/v0/sv-resources/resources/v1/ucsc-genome-tracks/hg38_umap_s100.bed.gz
 gq_track_umap24 https://storage.googleapis.com/gatk-sv-resources-public/hg38/v0/sv-resources/resources/v1/ucsc-genome-tracks/hg38_umap_s24.bed.gz
+protein_coding_gtf https://storage.googleapis.com/gatk-sv-resources-public/hg38/v0/sv-resources/resources/v1/gencode.v47.basic.protein_coding.canonical.gtf
+noncoding_bed https://storage.googleapis.com/gcp-public-data--broad-references/hg38/v0/sv-resources/resources/v1/noncoding.sort.hg38.bed
 "
 
 declare -a param_lines=()

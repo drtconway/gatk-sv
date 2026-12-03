@@ -279,6 +279,18 @@
             "exists": true,
             "description": "UCSC simple repeats track (bgzipped BED), a GQ recalibrator feature. Required by workflows/genotype_batch.nf."
         },
+        "protein_coding_gtf": {
+            "type": "string",
+            "format": "file-path",
+            "exists": true,
+            "description": "Protein-coding gene annotation GTF for SVAnnotate (upstream: GENCODE v47 basic, canonical transcripts). Required by workflows/genotype_batch.nf."
+        },
+        "noncoding_bed": {
+            "type": "string",
+            "format": "file-path",
+            "exists": true,
+            "description": "Noncoding elements BED for SVAnnotate (upstream's noncoding.sort.hg38.bed). Required by workflows/genotype_batch.nf."
+        },
         "gq_track_umap100": {
             "type": "string",
             "format": "file-path",

@@ -773,8 +773,9 @@ the fix reruns everything after Manta. Neither tier of the
 | MakeCohortVcf: ResolveComplexVariants | `vcf_resolve_complex_variants` | Done; real cohort, but inversions only after the `convertInversion.py` fix (not yet rerun) |
 | MakeCohortVcf: GenotypeComplexVariants | `vcf_genotype_complex_variants` | Done; real cohort |
 | MakeCohortVcf: CleanVcf | `vcf_clean_vcf` | Done; real cohort |
-| JoinRawCalls, SVConcordance, ScoreGenotypes, FilterGenotypes | `vcf_filter_genotypes` | Built; not yet run on the cohort |
-| AnnotateVcf | `COMPUTE_AFS` only (sex-aware AN/AC/AF) | Rest not started |
+| JoinRawCalls, SVConcordance, ScoreGenotypes, FilterGenotypes | `vcf_filter_genotypes` (+ `REVISE_DEL_ZYGOSITY`, `FILTER_TR_SR_BACKGROUND`) | Done; real cohort |
+| RunDeNovoSVs | `DENOVO_SVS` | Done; real cohort |
+| AnnotateVcf | `COMPUTE_AFS` (sex-aware AN/AC/AF) + `SVANNOTATE` (functional consequences) | SVAnnotate built, not yet run; external (gnomAD-SV) AF not started |
 
 What the output is, as of now:
 
@@ -788,10 +789,13 @@ What the output is, as of now:
   (cross-caller duplicates merged), `resolve_complex/`, `genotype_complex/`.
   `<cohort>.genotyped.depth.vcf.gz` is expected to be empty: there is no
   depth caller yet.
-- Next: `filter_genotypes/cohort.filtered.with_af.vcf.gz`, the same after
-  genotype filtering (built, not yet run on the cohort).
-- Still missing from it: genotype filtering, outlier-sample filtering,
-  depth-only CNVs, functional annotation. Male chrX/chrY GTs are diploid
+- After it: `filter_genotypes/cohort.filtered.with_af.vcf.gz`, the same
+  after genotype filtering, zygosity revision and the tandem-repeat site
+  filter; `annotated/cohort.annotated.vcf.gz`, that plus SVAnnotate's gene
+  consequences, the VCF for seqR (built, not yet run); `denovo/`, trio de
+  novo calls.
+- Still missing: outlier-sample filtering, depth-only CNVs, external
+  (gnomAD-SV) AF. Male chrX/chrY GTs are diploid
   notation, as upstream; AF accounts for that.
 
 The plan from here is under [Not yet started](#not-yet-started). The rest
@@ -2782,6 +2786,25 @@ and by rendering the GATK command lines; not yet run for real. The
 pretrained model and cutoffs come from other cohorts, so the trio QC is
 the test of whether they suit this one.
 
+### SVAnnotate
+
+`SVANNOTATE` runs GATK's `SVAnnotate` on
+`filter_genotypes/cohort.filtered.with_af.vcf.gz` and publishes
+`annotated/cohort.annotated.vcf.gz`: upstream's AnnotateVcf functional
+annotation (`PREDICTED_LOF`, `PREDICTED_COPY_GAIN`, `PREDICTED_INTRONIC`,
+`PREDICTED_PROMOTER`, `PREDICTED_NEAREST_TSS`, `PREDICTED_NONCODING_*`,
+...), the fields seqR reads for SV gene consequences. Resources as upstream:
+GENCODE v47 basic canonical protein-coding GTF (`protein_coding_gtf`) and
+`noncoding.sort.hg38.bed` (`noncoding_bed`), both in
+`fetch_static_resources.sh`. Upstream shards by contig and 5,000 records
+for biobank-scale VCFs; one task is enough here. Same GATK-SV image as
+SVConcordance, rather than the nf-core `gatk4/svannotate` module (the
+`nf-core` tool isn't installed here, and this keeps upstream's build of the
+walker). Upstream's AnnotateVcf also adds external AFs (gnomAD-SV v4 by
+population, matched by `bedtools closest` per SVTYPE): not built. The
+de novo step reads the unannotated VCF, so annotation never reruns it.
+Checked with `-stub-run` only.
+
 ### Not yet started
 
 Planned order:
@@ -2807,7 +2830,8 @@ Planned order:
    not yet run on the cohort.
 4. **`FilterBatchSamples`** (outlier-sample removal, `wdl/FilterBatch.wdl:79`).
    `PlotSVCountsPerSample` stays unbuilt: only plots.
-5. **`SVAnnotate`.**
+5. ~~**`SVAnnotate`.**~~ Built, see [SVAnnotate](#svannotate); external AF
+   (gnomAD-SV) not started.
 6. **The two-tier design**: define and publish the panel bundle from what
    is effectively `build_panel.nf` (today's `genotype_batch.nf` plus the
    above), then `genotype_new_sample.nf`.
