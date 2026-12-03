@@ -2722,9 +2722,13 @@ So `FILTER_TR_SR_BACKGROUND` (after `REVISE_DEL_ZYGOSITY`, before
 Estimated from `site_trio.tsv`: 2,688 sites (7.4%) filtered, carrying 7,404
 de novos (12.5%, transmission 36.7%); kept sites 1.0% de novo (DEL 0.5%,
 DUP 1.0%, INS 1.9%), transmission ~50%. Tested with local bcftools/bedtools
-on each case. Most of the remaining INS excess is the same flag outside
-repeats (3.6–5.4% de novo); a stricter SL cutoff for those alone (~75) is
-the next thing to try.
+on each case. Cohort result (`qc/filtered_pass`): 2,826 sites filtered
+(chrX/chrY included), 33,569 PASS sites, 10.9% inconsistent, 1.0% de novo
+(9,821), transmission 50.4%; DEL 0.5%, DUP 1.0%, INS 1.9%, as estimated.
+The remaining `HIGH_SR_BACKGROUND`-only INS (3,877 sites, 2.3% de novo)
+transmit normally (50.7%), so they are real sites with scattered genotype
+errors, and SL doesn't separate those either (cutoff 75: 2.2%, −7% sites;
+100: 1.9%, −22%).
 
 Not implemented: RefineComplexVariants (upstream's step between CleanVcf
 and SVConcordance), cutoff optimisation from truth labels
