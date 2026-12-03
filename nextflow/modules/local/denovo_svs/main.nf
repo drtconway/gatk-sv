@@ -3,7 +3,9 @@
 // src/denovo/denovo_svs.py): candidates are child carriers with both parents
 // called hom-ref at PASS autosomal sites, kept only if the child has a
 // matching raw caller call and neither parent does, plus upstream's AF,
-// depth, evidence and parental-GQ checks. See scripts/denovo_svs.py for the
+// depth, evidence and parental-GQ checks, then drops sites passing in more
+// than one family or in siblings, and marks one-sided SR-only Manta INS as
+// low confidence. See scripts/denovo_svs.py for the
 // checks and what's left out (gnomAD AF, depth caller, genomic disorders,
 // bincov). Extra script options (e.g. --max-af) go in ext.args.
 //

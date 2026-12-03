@@ -2747,8 +2747,8 @@ per-caller VCFs, our ClusterBatch; reciprocal overlap ≥ 0.5, INS within
 100 bp, DUP and INS match each other); DEL/DUP < 1 kb with SR-only evidence
 and no `BOTHSIDES_SUPPORT`; DEL with RD_CN 2–3 and PE-only evidence; a
 parent's GQ/PE_GQ/SR_GQ ≤ 0; Manta-only SR-only INS with GQ 0 or
-`HIGH_SR_BACKGROUND`; duplicate CPX. INV, CPX and CTX skip the raw checks, as
-upstream. Left out for lack of inputs: gnomAD AF, the depth caller's raw
+`HIGH_SR_BACKGROUND`; duplicate CPX. CPX and CTX skip the raw checks, as
+upstream (INV is checked: our raw Manta calls have converted inversions). Left out for lack of inputs: gnomAD AF, the depth caller's raw
 calls, genomic-disorder rescue, and the parents' bincov coverage check.
 Upstream's config isn't in this repo, so the thresholds are my choices
 (script options, set through `ext.args`).
@@ -2756,8 +2756,23 @@ Upstream's config isn't in this repo, so the thresholds are my choices
 Outputs in `${outdir}/denovo/`: `cohort.denovo.tsv` (PASS calls),
 `cohort.candidates.tsv` (every candidate with its result) and
 `cohort.summary.txt` (results by SVTYPE, de novos per child). The VCF is
-not changed. Tested on synthetic data covering each check, and as a real
-(containerless) module run; not yet run on the cohort.
+not changed.
+
+First cohort run: 9,821 candidates → 164 PASS (1.15 per child, median 1,
+53 of 143 children with none; ~69 per child before). AF removed 7,516, no
+child raw call 1,464, a parent's raw call 214, SR-only small CNVs 324.
+Three groups of the 164 looked wrong: the same site in children of
+unrelated families (15 calls, 7 sites), the same site in siblings (9 calls,
+4 sites), and 56 of the 64 INS being Manta-only, SR-only, one-sided
+(no `BOTHSIDES_SUPPORT`; 6 of RDN0115-00's 8). So two checks after the
+others, `recurrent` (PASS in more than one family) and `shared_by_siblings`,
+plus a `confidence` column: low for those one-sided INS, kept because
+dropping them would mean no de novo INS calls at all (true de novo MEIs
+are ~1 in 20 births). INV now gets the raw checks too (one PASS INV spanned
+52 Mb). Expected from the first run's calls: 140 PASS, 84 of them high
+confidence (0.59 per child: 36 DEL, 40 DUP, 3 CPX, 2 CTX, 2 INV, 1 INS),
+before the INV change. Tested on synthetic data covering each check, and
+as a real (containerless) module run.
 
 Not implemented: RefineComplexVariants (upstream's step between CleanVcf
 and SVConcordance), cutoff optimisation from truth labels

@@ -9,8 +9,8 @@ AF, no depth caller, no genomic-disorder list, no bincov check):
 
   AF                    INFO/AF > --max-af (a common variant isn't de novo)
   same_cn_as_parents    DEL/DUP > --large-cnv bp whose RD_CN equals a parent's
-  not_in_child_raw      DEL/DUP/INS with no matching raw call in the child
-  in_parent_raw         DEL/DUP/INS with a matching raw call in a parent
+  not_in_child_raw      DEL/DUP/INS/INV with no matching raw call in the child
+  in_parent_raw         DEL/DUP/INS/INV with a matching raw call in a parent
   small_cnv_sr_only     DEL/DUP < --small-cnv bp, SR (or RD,SR) evidence only,
                         no BOTHSIDES_SUPPORT
   del_rdcn2_pe_only     DEL with child RD_CN 2 or 3 and PE evidence only
@@ -18,13 +18,22 @@ AF, no depth caller, no genomic-disorder list, no bincov check):
   ins_sr_background     Manta-only SR-only INS with child GQ 0 or
                         HIGH_SR_BACKGROUND
   duplicate_cpx         CPX with the same start, end and child as an earlier one
+  recurrent             the same site passes in children of more than one family
+                        (independent de novos at the same breakpoints don't
+                        happen outside genomic-disorder hotspots)
+  shared_by_siblings    the same site passes in more than one child of a family
+                        (more likely a missed parental call than two events)
+
+PASS calls also get a confidence: low for Manta-only, SR-only INS without
+BOTHSIDES_SUPPORT (split reads at one breakpoint only), high otherwise.
 
 Raw calls are the per-caller cohort VCFs from before genotyping (here stage-1
 clustering; upstream: ClusterBatch). A raw call matches if it has a compatible
 type (DUP and INS match each other: Manta reports many tandem duplications as
-insertions) and, for DEL/DUP, reciprocal overlap >= --raw-overlap, or, for
-INS (or DUP vs INS), start within --ins-window bp. Other types (INV, CPX, CTX)
-skip the raw checks, as upstream.
+insertions) and, for DEL/DUP/INV, reciprocal overlap >= --raw-overlap, or, for
+INS (or DUP vs INS), start within --ins-window bp. CPX and CTX skip the raw
+checks, as upstream; INV is checked too (upstream skips it), since the raw
+Manta calls here have their inversions converted.
 
 Writes <prefix>.candidates.tsv (every candidate with its result),
 <prefix>.denovo.tsv (PASS only) and <prefix>.summary.txt.
@@ -38,8 +47,8 @@ import subprocess
 import sys
 
 DROP = {'BND', 'CNV'}
-RAW_TYPES = {'DEL', 'DUP', 'INS'}
-COMPATIBLE = {'DEL': {'DEL'}, 'DUP': {'DUP', 'INS'}, 'INS': {'INS', 'DUP'}}
+RAW_TYPES = {'DEL', 'DUP', 'INS', 'INV'}
+COMPATIBLE = {'DEL': {'DEL'}, 'DUP': {'DUP', 'INS'}, 'INS': {'INS', 'DUP'}, 'INV': {'INV'}}
 
 
 def is_autosome(chrom):
@@ -93,7 +102,7 @@ def read_trios(ped, present):
                 continue
             fam, ind, dad, mom = line.split()[:4]
             if ind in present and dad in present and mom in present:
-                trios.append((ind, dad, mom))
+                trios.append((ind, dad, mom, fam))
     return trios
 
 
@@ -153,7 +162,7 @@ def main():
     trios = read_trios(a.ped, vcf_samples)
     if not trios:
         sys.exit('no complete trios in the VCF')
-    members = sorted({s for t in trios for s in t})
+    members = sorted({s for t in trios for s in t[:3]})
 
     # --- Final VCF: candidates ---
     ids = header_ids(a.vcf)
@@ -175,7 +184,7 @@ def main():
         if filt not in ('PASS', '.') or svtype in DROP or not is_autosome(chrom):
             continue
         g = {s: r[col[s]].split(':') for s in members}
-        for child, dad, mom in trios:
+        for child, dad, mom, fam in trios:
             c, f, m = g[child], g[dad], g[mom]
             if not (carrier(c[0]) and homref(f[0]) and homref(m[0])):
                 continue
@@ -185,7 +194,7 @@ def main():
                 'chrom': chrom, 'pos': pos_i, 'end': max(end_i, pos_i), 'id': vid, 'svtype': svtype,
                 'svlen': abs(int(svlen)) if svlen not in ('.', '') else 0, 'af': num(r[7].split(',')[0]),
                 'algorithms': r[8], 'evidence': r[9], 'bothsides': r[10] == '1', 'high_sr_bg': r[11] == '1',
-                'child': child, 'father': dad, 'mother': mom, 'child_fmt': c, 'father_fmt': f, 'mother_fmt': m,
+                'child': child, 'father': dad, 'mother': mom, 'family': fam, 'child_fmt': c, 'father_fmt': f, 'mother_fmt': m,
             })
 
     # --- Raw calls of trio members, near candidates only ---
@@ -245,16 +254,33 @@ def main():
                 c['result'] = 'duplicate_cpx'
             seen_cpx.add(k)
 
+    site = lambda c: (c['chrom'], c['pos'], c['end'], c['id'])
+    fams = collections.defaultdict(set)
+    kids = collections.Counter()
+    for c in cands:
+        if c['result'] == 'PASS':
+            fams[site(c)].add(c['family'])
+            kids[site(c)] += 1
+    for c in cands:
+        if c['result'] == 'PASS':
+            if len(fams[site(c)]) > 1:
+                c['result'] = 'recurrent'
+            elif kids[site(c)] > 1:
+                c['result'] = 'shared_by_siblings'
+    for c in cands:
+        low = (c['svtype'] == 'INS' and c['algorithms'] == 'manta' and c['evidence'] == 'SR' and not c['bothsides'])
+        c['confidence'] = ('low' if low else 'high') if c['result'] == 'PASS' else '.'
+
     # --- Output ---
     cols = ['chrom', 'pos', 'end', 'id', 'svtype', 'svlen', 'af', 'algorithms', 'evidence', 'flags',
-            'child', 'father', 'mother', 'child_gt', 'child_gq', 'child_rd_cn', 'father_rd_cn', 'mother_rd_cn', 'result']
+            'child', 'father', 'mother', 'child_gt', 'child_gq', 'child_rd_cn', 'father_rd_cn', 'mother_rd_cn', 'result', 'confidence']
 
     def row(c):
         fl = ','.join(n for n, v in (('BOTHSIDES', c['bothsides']), ('HIGH_SR_BG', c['high_sr_bg'])) if v) or '.'
         af = '.' if c['af'] is None else f"{c['af']:.4g}"
         return [c['chrom'], c['pos'], c['end'], c['id'], c['svtype'], c['svlen'], af, c['algorithms'], c['evidence'],
                 fl, c['child'], c['father'], c['mother'], c['child_fmt'][0], c['child_fmt'][1], c['child_fmt'][2],
-                c['father_fmt'][2], c['mother_fmt'][2], c['result']]
+                c['father_fmt'][2], c['mother_fmt'][2], c['result'], c['confidence']]
 
     with open(f'{a.prefix}.candidates.tsv', 'w') as all_f, open(f'{a.prefix}.denovo.tsv', 'w') as dn_f:
         for f in (all_f, dn_f):
@@ -266,11 +292,14 @@ def main():
                 print(line, file=dn_f)
 
     reasons = ['AF', 'same_cn_as_parents', 'not_in_child_raw', 'in_parent_raw', 'small_cnv_sr_only',
-               'del_rdcn2_pe_only', 'bad_gq_in_parents', 'ins_sr_background', 'duplicate_cpx', 'PASS']
+               'del_rdcn2_pe_only', 'bad_gq_in_parents', 'ins_sr_background', 'duplicate_cpx', 'recurrent',
+               'shared_by_siblings', 'PASS']
     types = sorted({c['svtype'] for c in cands})
     tally = collections.Counter((c['svtype'], c['result']) for c in cands)
     per_child = collections.Counter(c['child'] for c in cands if c['result'] == 'PASS')
+    per_child_high = collections.Counter(c['child'] for c in cands if c['confidence'] == 'high')
     counts = [per_child.get(t[0], 0) for t in trios]
+    counts_high = [per_child_high.get(t[0], 0) for t in trios]
     with open(f'{a.prefix}.summary.txt', 'w') as out:
         print(f'De novo SVs: {len(trios)} complete trios, {len(cands)} candidates '
               f'(child carrier, both parents hom-ref, PASS autosomal sites)\n', file=out)
@@ -279,12 +308,19 @@ def main():
         for rsn in reasons:
             n = [tally[(t, rsn)] for t in types]
             print('\t'.join([rsn] + list(map(str, n)) + [str(sum(n))]), file=out)
+        print('\n== PASS by confidence and SVTYPE', file=out)
+        print('\t'.join(['confidence'] + types + ['total']), file=out)
+        for conf in ('high', 'low'):
+            n = [sum(1 for c in cands if c['svtype'] == t and c['confidence'] == conf) for t in types]
+            print('\t'.join([conf] + list(map(str, n)) + [str(sum(n))]), file=out)
         print('\n== PASS de novos per child', file=out)
-        print(f'total\t{sum(counts)}\nmean\t{statistics.mean(counts):.2f}\nmedian\t{statistics.median(counts)}'
-              f'\nmax\t{max(counts)}\nchildren_with_none\t{sum(1 for x in counts if x == 0)}', file=out)
-        print('\nchild\tde_novo', file=out)
-        for t in sorted(trios, key=lambda t: (-per_child.get(t[0], 0), t[0])):
-            print(f'{t[0]}\t{per_child.get(t[0], 0)}', file=out)
+        print('stat\thigh\tall', file=out)
+        for name, fn in (('total', sum), ('mean', lambda x: f'{statistics.mean(x):.2f}'), ('median', statistics.median),
+                         ('max', max), ('children_with_none', lambda x: sum(1 for v in x if v == 0))):
+            print(f'{name}\t{fn(counts_high)}\t{fn(counts)}', file=out)
+        print('\nchild\thigh\tall', file=out)
+        for t in sorted(trios, key=lambda t: (-per_child_high.get(t[0], 0), -per_child.get(t[0], 0), t[0])):
+            print(f'{t[0]}\t{per_child_high.get(t[0], 0)}\t{per_child.get(t[0], 0)}', file=out)
 
 
 if __name__ == '__main__':
