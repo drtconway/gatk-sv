@@ -477,9 +477,10 @@ of Scramble and the gCNV chain.
   [`scramble/clusteranalysis`](https://nf-co.re/modules/scramble_clusteranalysis/) —
   maps directly onto GATK-SV's own two-step Scramble task
   (`ScramblePart1`/cluster identification → `ScramblePart2`/cluster
-  analysis). Need to confirm these wrap the same Scramble version/behaviour
-  GATK-SV pins, in particular the DRAGEN-alignment soft-clip realignment
-  path (see [Alignment format](#alignment-format)).
+  analysis). Not used: they wrap the GeneDx release, while GATK-SV builds
+  its own fork (`mwalker174/scramble-gatk-sv`), whose output columns
+  `make_scramble_vcf.py` expects. Local modules in upstream's Scramble image
+  instead, see [Scramble](#scramble-mobile-element-insertions).
 - cn.MOPS — **no nf-core module exists** (it's a Bioconductor R package;
   nf-core doesn't wrap it). Needs a thin custom process, same container
   strategy as GATK-SV's own `dockerfiles/cnmops`.
@@ -758,7 +759,7 @@ the fix reruns everything after Manta. Neither tier of the
 | Upstream stage | Here | State |
 |---|---|---|
 | GatherSampleEvidence: Manta, Wham | `bam_call_manta`, `bam_call_wham` | Done; real cohort |
-| GatherSampleEvidence: Scramble | — | Not started |
+| GatherSampleEvidence: Scramble | `bam_call_scramble` (+ `VCFS_CLUSTER_SVCLUSTER_SCRAMBLE`) | Built, not yet run |
 | GatherSampleEvidence: PE/SR/SD/counts | `bam_collect_evidence` | Done; real cohort |
 | EvidenceQC | — | Not started |
 | GatherBatchEvidence: merging, median coverage | `vcfs_merge_evidence`, `vcfs_merge_read_counts`, `MEDIAN_COVERAGE` | Done; real cohort |
@@ -2805,6 +2806,50 @@ population, matched by `bedtools closest` per SVTYPE): not built. The
 de novo step reads the unannotated VCF, so annotation never reruns it.
 Checked with `-stub-run` only.
 
+### Scramble (mobile-element insertions)
+
+Before this, nothing called MEI insertions: INS had nothing over 1 kb.
+`bam_call_scramble` reproduces `wdl/Scramble.wdl` as `GatherSampleEvidence`
+calls it, per sample:
+
+1. `SCRAMBLE_CLUSTER_IDENTIFIER` (upstream `ScramblePart1`): clusters of
+   soft-clipped reads, contig by contig. The minimum cluster size is 0.22 ×
+   the sample's median read-count bin, from `CollectReadCounts`' counts.
+2. `SCRAMBLE_CLUSTER_ANALYSIS` (`ScramblePart2`): aligns clipped sequence to
+   MEI consensus sequences and calls Alu, LINE1 and SVA insertions
+   (`--mei-score 90`, `--pct-align 70`). Its reference BLAST db is built
+   once (`SCRAMBLE_MAKEBLASTDB`), not per sample as upstream does.
+3. `MAKE_SCRAMBLE_VCF` (`MakeScrambleVcf`, `bin/make_scramble_vcf.py`):
+   merges nearby calls, estimates SVLEN by MEI type, and drops calls near
+   small indels in the reads or at a DEL breakpoint in the sample's Manta VCF.
+4. `SVTK_STANDARDIZE` with caller `scramble`, then stage-1 clustering as
+   `VCFS_CLUSTER_SVCLUSTER_SCRAMBLE`, into `caller_vcfs` alongside Manta and
+   Wham. From there it's caller-agnostic, as upstream: batch metrics, RF
+   filtering, genotyping, CombineBatches, CleanVcf (which already has
+   upstream's Scramble-only SVA rule), and the de novo raw-call check.
+
+Steps 1 and 2 run in upstream's Scramble image
+(`gatk-sv/scramble:2024-10-25-v0.29-beta-5ea22a52`), a build of GATK-SV's
+fork of Scramble; step 3 in the sv-pipeline image. Per-sample VCFs are
+published as `standardized/<sample>/<sample>.scramble.std.vcf.gz`.
+
+Differences from upstream:
+
+- **DRAGEN 3.7.8 BAMs aren't handled.** Upstream checks the BAM header and,
+  for that DRAGEN version, realigns soft-clipped reads with BWA and lowers
+  the alignment-score cutoff to 60. Here the cutoff is a param
+  (`scramble_alignment_score_cutoff`, default 90 for BWA-MEM).
+- **Read counts keep GATK's mapping-quality filter.** Upstream collects
+  them without it for Scramble's sake; ours were collected with it (for
+  depth), so the median, and the cluster-size cutoff, can be slightly
+  lower. Changing it would rerun every sample's counts.
+
+`--run_scramble false` leaves it out. Adding it changes batch metrics'
+input, so everything from `VCFS_GENERATE_BATCH_METRICS` on reruns; per-sample
+Manta, Wham and evidence collection stay cached. The TR filter and de novo
+results above were tuned on Manta/Wham INS only: look at both again after
+the first run with Scramble. Checked with `-stub-run` only.
+
 ### Not yet started
 
 Planned order:
@@ -2836,8 +2881,7 @@ Planned order:
    is effectively `build_panel.nf` (today's `genotype_batch.nf` plus the
    above), then `genotype_new_sample.nf`.
 
-Also not started: Scramble (needs coverage counts and Manta's VCF, not
-just the BAM), `EvidenceQC`, `MergeBatchSites` (upstream's shortcut for
+Also not started: `EvidenceQC`, `MergeBatchSites` (upstream's shortcut for
 cohorts without gCNV).
 
 **To do later: gnomAD-SV (v4.1) as a reference, not a truth set.**

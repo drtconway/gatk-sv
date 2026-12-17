@@ -22,6 +22,7 @@ these support.
 | `bin/annotate_RF_evidence.py` | `src/sv-pipeline/03_variant_filtering/scripts/annotate_RF_evidence.py` | `9f5620c1e3a6c633bfe3eae3d24f973cea8e8d1e` (2021-11-04) |
 | `bin/cleanvcf_preprocess.py` | `src/sv-pipeline/04_variant_resolution/scripts/cleanvcf_preprocess.py` | `76bc5526c526504de1cb36c46295d848b5b9584b` (2026-08-18) — see below |
 | `bin/add_retro_del_filters.py` | `src/sv-pipeline/04_variant_resolution/scripts/add_retro_del_filters.py` | `76bc5526c526504de1cb36c46295d848b5b9584b` (2026-08-18) — see below |
+| `bin/make_scramble_vcf.py` | `src/sv-pipeline/scripts/make_scramble_vcf.py` | `c4f44eadf7991dbed4a10e08cd449410dd0a10b3` (2025-08-11) |
 
 Each commit above is the file's own last-touching commit (`git log -1 --
 -- <path>`), not necessarily a shared commit across every row — re-sync

@@ -72,6 +72,8 @@ include { BAM_CALL_MANTA              } from '../subworkflows/local/bam_call_man
 include { BAM_CALL_WHAM               } from '../subworkflows/local/bam_call_wham/main'
 include { VCFS_CLUSTER_SVCLUSTER as VCFS_CLUSTER_SVCLUSTER_MANTA } from '../subworkflows/local/vcfs_cluster_svcluster/main'
 include { VCFS_CLUSTER_SVCLUSTER as VCFS_CLUSTER_SVCLUSTER_WHAM  } from '../subworkflows/local/vcfs_cluster_svcluster/main'
+include { BAM_CALL_SCRAMBLE           } from '../subworkflows/local/bam_call_scramble/main'
+include { VCFS_CLUSTER_SVCLUSTER as VCFS_CLUSTER_SVCLUSTER_SCRAMBLE } from '../subworkflows/local/vcfs_cluster_svcluster/main'
 include { BAM_COLLECT_EVIDENCE        } from '../subworkflows/local/bam_collect_evidence/main'
 include { VCFS_MERGE_EVIDENCE         } from '../subworkflows/local/vcfs_merge_evidence/main'
 include { VCFS_MERGE_READ_COUNTS      } from '../subworkflows/local/vcfs_merge_read_counts/main'
@@ -186,9 +188,6 @@ workflow {
         "${pipelineRoot}/bin/format_gatk_vcf_for_svtk.py"
     )
 
-    caller_vcfs = VCFS_CLUSTER_SVCLUSTER_MANTA.out.clustered_vcf
-        .mix(VCFS_CLUSTER_SVCLUSTER_WHAM.out.clustered_vcf)
-
     // --- Panel-wide evidence, same as merge_evidence.nf ---
 
     BAM_COLLECT_EVIDENCE(
@@ -199,6 +198,41 @@ workflow {
         sd_locs_vcf,
         preprocessed_intervals
     )
+
+    // --- Scramble (MEI insertions): needs each sample's read counts and
+    // Manta VCF as well as the BAM, so it comes after both. ---
+
+    caller_vcfs = VCFS_CLUSTER_SVCLUSTER_MANTA.out.clustered_vcf
+        .mix(VCFS_CLUSTER_SVCLUSTER_WHAM.out.clustered_vcf)
+
+    // CLI values arrive as strings ("false" is truthy), hence toBoolean().
+    if (params.run_scramble.toString().toBoolean()) {
+        BAM_CALL_SCRAMBLE(
+            samples,
+            BAM_COLLECT_EVIDENCE.out.counts,
+            BAM_CALL_MANTA.out.vcf,
+            BAM_CALL_MANTA.out.vcf_tbi,
+            fasta,
+            fasta_fai,
+            file(params.primary_contigs_list),
+            file(params.mei_bed),
+            contigs_fai,
+            params.min_svsize,
+            params.scramble_min_clipped_reads_fraction as Double,
+            params.scramble_percent_align_cutoff as Integer,
+            params.scramble_alignment_score_cutoff as Integer,
+            file("${pipelineRoot}/bin/make_scramble_vcf.py")
+        )
+        VCFS_CLUSTER_SVCLUSTER_SCRAMBLE(
+            BAM_CALL_SCRAMBLE.out.vcf,
+            ped, contig_list, exclude_intervals, fasta, fasta_fai, dict,
+            'scramble', params.min_svsize,
+            "${pipelineRoot}/bin/ploidy_table_from_ped.py",
+            "${pipelineRoot}/bin/format_svtk_vcf_for_gatk.py",
+            "${pipelineRoot}/bin/format_gatk_vcf_for_svtk.py"
+        )
+        caller_vcfs = caller_vcfs.mix(VCFS_CLUSTER_SVCLUSTER_SCRAMBLE.out.clustered_vcf)
+    }
 
     VCFS_MERGE_EVIDENCE(
         BAM_COLLECT_EVIDENCE.out.pe,

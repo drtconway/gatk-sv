@@ -48,6 +48,26 @@
             "default": 50,
             "description": "Minimum SV size to retain, applied by svtk standardize (--min-size). GATK-SV default: 50."
         },
+        "run_scramble": {
+            "type": "boolean",
+            "default": true,
+            "description": "Call mobile-element insertions with Scramble (genotype_batch.nf)."
+        },
+        "scramble_alignment_score_cutoff": {
+            "type": "integer",
+            "default": 90,
+            "description": "Scramble --mei-score. Upstream: 90 for BWA-MEM alignments, 60 for DRAGEN 3.7.8."
+        },
+        "scramble_percent_align_cutoff": {
+            "type": "integer",
+            "default": 70,
+            "description": "Scramble --pct-align (upstream default 70)."
+        },
+        "scramble_min_clipped_reads_fraction": {
+            "type": "number",
+            "default": 0.22,
+            "description": "Scramble's minimum cluster size, as a fraction of the sample's median read-count bin (upstream default 0.22)."
+        },
         "manta_region_bed": {
             "type": "string",
             "format": "file-path",
